@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>우리동네 상가정보</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+body{margin:0;font-family:sans-serif;display:flex;height:100vh}
+#side{width:280px;padding:12px;overflow:auto;border-right:1px solid #ddd}
+#map{flex:1}
+input{width:68%;padding:6px} button{padding:6px 10px}
+li{margin:4px 0}
+</style></head><body>
+<div id="side">
+  <h3>우리동네 상가정보</h3>
+  <input id="q" placeholder="주소 또는 장소명">
+  <button onclick="search()">검색</button>
+  <p id="msg">주소를 검색하거나 지도를 클릭하세요 (반경 500m)</p>
+  <ul id="stats"></ul>
+</div>
+<div id="map"></div>
+<script>
+const map = L.map('map').setView([37.5665, 126.9780], 15);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+  {attribution:'© OpenStreetMap © CARTO', maxZoom:19}).addTo(map);
+let layer = L.layerGroup().addTo(map);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+async function search() {
+  const q = document.getElementById('q').value.trim();
+  if (!q) return;
+  msg('주소 검색 중...');
+  const r = await (await fetch('/api/geocode?q=' + encodeURIComponent(q))).json();
+  if (!r.length) return msg('주소를 찾지 못했어요. 다른 표현으로 검색해 보세요.');
+  load(parseFloat(r[0].lat), parseFloat(r[0].lon));
+}
+map.on('click', e => load(e.latlng.lat, e.latlng.lng));
+
+async function load(lat, lon) {
+  map.setView([lat, lon], 16);
+  msg('상가 불러오는 중...');
+  const res = await fetch(`/api/stores?lat=${lat}&lon=${lon}&r=500`);
+  const data = await res.json();
+  if (data.error) return msg('오류: ' + data.error);
+  layer.clearLayers();
+  L.circle([lat, lon], {radius: 500, color: '#2563eb', fillOpacity: 0.05}).addTo(layer);
+  const count = {};
+  data.forEach(s => {
+    count[s.cat] = (count[s.cat] || 0) + 1;
+    L.circleMarker([s.lat, s.lon], {radius: 4, color: '#e11d48'})
+      .bindPopup(`<b>${esc(s.name)}</b><br>${esc(s.cat)}<br>${esc(s.addr)}`).addTo(layer);
+  });
+  msg(`반경 500m 상가 ${data.length}곳`);
+  document.getElementById('stats').innerHTML = Object.entries(count)
+    .sort((a, b) => b[1] - a[1]).map(([k, v]) => `<li>${esc(k)}: ${v}개</li>`).join('');
+}
+function msg(t) { document.getElementById('msg').textContent = t; }
+</script></body></html>
